@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ワクワクくじ引きDX</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@800&display=swap');
+
+        :root {
+            --primary: #ff0055;
+            --secondary: #4d00ff;
+            --accent: #00ffcc;
+        }
+
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background: radial-gradient(circle at center, #1a1a2e 0%, #0f0f1a 100%);
+            color: white;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        .main-container {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            border-radius: 3rem;
+            padding: 3rem;
+            text-align: center;
+            width: 95%;
+            max-width: 500px;
+            box-shadow: 0 0 50px rgba(0, 0, 0, 0.5);
+            position: relative;
+        }
+
+        .number-box {
+            font-size: 10rem;
+            line-height: 1;
+            margin: 2rem 0;
+            height: 180px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(to bottom, #fff 30%, #ccc 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 15px rgba(255, 255, 255, 0.5));
+            font-variant-numeric: tabular-nums;
+        }
+
+        .btn-main {
+            background: linear-gradient(45deg, var(--primary), var(--secondary));
+            border: none;
+            padding: 1.2rem 3rem;
+            font-size: 1.8rem;
+            border-radius: 50px;
+            color: white;
+            cursor: pointer;
+            box-shadow: 0 10px 20px rgba(255, 0, 85, 0.3);
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            width: 100%;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .btn-main:hover {
+            transform: scale(1.05);
+            box-shadow: 0 15px 30px rgba(255, 0, 85, 0.5);
+        }
+
+        .btn-main:active {
+            transform: scale(0.95);
+        }
+
+        .btn-main:disabled {
+            filter: grayscale(1);
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .history-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 8px;
+            margin-top: 2rem;
+            background: rgba(0, 0, 0, 0.2);
+            padding: 1rem;
+            border-radius: 1rem;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+
+        .history-item {
+            font-size: 0.8rem;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            padding: 4px 0;
+            transition: all 0.3s;
+        }
+
+        .history-item.new {
+            background: var(--accent);
+            color: #000;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+
+        .confetti {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="main-container">
+        <h1 class="text-2xl font-bold tracking-widest text-pink-500 uppercase">Lucky Draw</h1>
+        <div id="remaining" class="text-sm opacity-60 mt-2">残り: 40/40</div>
+        
+        <div id="numberDisplay" class="number-box">?</div>
+        
+        <button id="drawBtn" class="btn-main" onclick="handleDraw()">
+            START
+        </button>
+
+        <div class="mt-8 text-left">
+            <span class="text-xs uppercase tracking-tighter opacity-50">History / 履歴</span>
+            <div id="historyGrid" class="history-grid">
+                <!-- 履歴がここに入る -->
+            </div>
+        </div>
+
+        <button onclick="resetApp()" class="mt-6 text-xs opacity-30 hover:opacity-100 transition-opacity">
+            RESET ALL
+        </button>
+    </div>
+
+    <script>
+        const MAX_NUM = 40;
+        let availableNumbers = Array.from({length: MAX_NUM}, (_, i) => i + 1);
+        let history = [];
+        let isSpinning = false;
+        let audioCtx = null;
+
+        const display = document.getElementById('numberDisplay');
+        const drawBtn = document.getElementById('drawBtn');
+        const historyGrid = document.getElementById('historyGrid');
+        const remainingText = document.getElementById('remaining');
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        // BGM: ドラムロール風
+        function playDrumRoll(duration) {
+            const bufferSize = audioCtx.sampleRate * duration;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
+
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(100, audioCtx.currentTime);
+            filter.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + duration);
+
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            noise.start();
+        }
+
+        // SE: ファンファーレ
+        function playFanfare() {
+            const chords = [
+                { f: 523.25, t: 0 },   // C5
+                { f: 659.25, t: 0 },   // E5
+                { f: 783.99, t: 0.1 }, // G5
+                { f: 1046.50, t: 0.2 } // C6
+            ];
+
+            chords.forEach(note => {
+                const osc = audioCtx.createOscillator();
+                const g = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(note.f, audioCtx.currentTime + note.t);
+                
+                g.gain.setValueAtTime(0, audioCtx.currentTime + note.t);
+                g.gain.linearRampToValueAtTime(0.1, audioCtx.currentTime + note.t + 0.05);
+                g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + note.t + 0.5);
+                
+                osc.connect(g);
+                g.connect(audioCtx.destination);
+                osc.start(audioCtx.currentTime + note.t);
+                osc.stop(audioCtx.currentTime + note.t + 0.6);
+            });
+        }
+
+        function createConfetti() {
+            for (let i = 0; i < 60; i++) {
+                const el = document.createElement('div');
+                el.className = 'confetti';
+                el.style.left = '50%';
+                el.style.top = '50%';
+                el.style.backgroundColor = `hsl(${Math.random() * 360}, 80%, 60%)`;
+                
+                const destinationX = (Math.random() - 0.5) * 1000;
+                const destinationY = (Math.random() - 0.5) * 1000;
+                const rotation = Math.random() * 720;
+                
+                document.body.appendChild(el);
+
+                const anim = el.animate([
+                    { transform: 'translate(-50%, -50%) scale(1) rotate(0deg)', opacity: 1 },
+                    { transform: `translate(${destinationX}px, ${destinationY}px) scale(0) rotate(${rotation}deg)`, opacity: 0 }
+                ], {
+                    duration: 1000 + Math.random() * 1000,
+                    easing: 'cubic-bezier(0, .9, .57, 1)'
+                });
+
+                anim.onfinish = () => el.remove();
+            }
+        }
+
+        async function handleDraw() {
+            initAudio();
+            if (isSpinning) return;
+
+            if (availableNumbers.length === 0) {
+                alert("すべての番号を引き切りました！");
+                return;
+            }
+
+            isSpinning = true;
+            drawBtn.disabled = true;
+            
+            playDrumRoll(2.5);
+
+            let startTime = Date.now();
+            const duration = 2500;
+
+            const timer = setInterval(() => {
+                const elapsed = Date.now() - startTime;
+                const randomNum = Math.floor(Math.random() * MAX_NUM) + 1;
+                display.innerText = randomNum;
+
+                // 抽選スピードの減速演出
+                if (elapsed > duration) {
+                    clearInterval(timer);
+                    finishDraw();
+                }
+            }, 60);
+        }
+
+        function finishDraw() {
+            const randomIndex = Math.floor(Math.random() * availableNumbers.length);
+            const picked = availableNumbers.splice(randomIndex, 1)[0];
+            
+            display.innerText = picked;
+            display.style.webkitTextFillColor = 'var(--accent)';
+            
+            playFanfare();
+            createConfetti();
+            updateHistory(picked);
+            
+            remainingText.innerText = `残り: ${availableNumbers.length}/${MAX_NUM}`;
+            
+            setTimeout(() => {
+                display.style.webkitTextFillColor = 'transparent';
+                isSpinning = false;
+                drawBtn.disabled = false;
+                if (availableNumbers.length === 0) {
+                    drawBtn.innerText = "FINISH";
+                }
+            }, 1000);
+        }
+
+        function updateHistory(num) {
+            history.unshift(num);
+            renderHistory();
+        }
+
+        function renderHistory() {
+            historyGrid.innerHTML = '';
+            // 1から40までの枠を先に作る
+            for (let i = 1; i <= MAX_NUM; i++) {
+                const div = document.createElement('div');
+                div.className = 'history-item';
+                div.innerText = i;
+                if (history.includes(i)) {
+                    div.style.opacity = '1';
+                    div.style.background = 'rgba(255,255,255,0.3)';
+                    if (history[0] === i) div.classList.add('new');
+                } else {
+                    div.style.opacity = '0.2';
+                }
+                historyGrid.appendChild(div);
+            }
+        }
+
+        function resetApp() {
+            if (!confirm("履歴をリセットして最初から始めますか？")) return;
+            availableNumbers = Array.from({length: MAX_NUM}, (_, i) => i + 1);
+            history = [];
+            display.innerText = "?";
+            drawBtn.disabled = false;
+            drawBtn.innerText = "START";
+            remainingText.innerText = `残り: ${MAX_NUM}/${MAX_NUM}`;
+            renderHistory();
+        }
+
+        // 初期の履歴表示
+        renderHistory();
+    </script>
+</body>
+</html>
